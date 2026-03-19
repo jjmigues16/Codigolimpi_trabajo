@@ -1,0 +1,60 @@
+site_name: VideoClub - Sistema de Alquiler
+site_description: Documentacion tecnica del sistema de gestion de alquiler de peliculas
+site_author: Tu nombre
+repo_url: https://github.com/jjmigues16/Codigolimpi_trabajo
+repo_name: jjmigues16/Codigolimpi_trabajo
+
+theme:
+  name: material
+  language: es
+  palette:
+    - scheme: default
+      primary: deep purple
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Cambiar a modo oscuro
+    - scheme: slate
+      primary: deep purple
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Cambiar a modo claro
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_source: true
+            show_root_heading: true
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+
+nav:
+  - Inicio: index.md
+  - Primeros Pasos: getting-started.md
+  - Guia de Usuario:
+      - Comandos CLI: user-guide/commands.md
+      - Persistencia: user-guide/persistence.md
+  - Arquitectura: architecture.md
+  - Referencia API: reference.md

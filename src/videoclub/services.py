@@ -31,27 +31,13 @@ DIAS_MAXIMOS_ALQUILER = 30
 
 
 def _validar_email(email: str) -> None:
-    """Verifica que el email tenga un formato RFC básico válido.
-
-    Args:
-        email: Cadena a validar.
-
-    Raises:
-        DatoInvalidoError: Si el formato no es válido.
-    """
+    """Verifica que el email tenga un formato RFC básico válido."""
     if not re.match(r"^[\w\.-]+@[\w\.-]+\.\w{2,}$", email):
         raise DatoInvalidoError("email", f"'{email}' no tiene un formato válido")
 
 
 def _validar_telefono(telefono: str) -> None:
-    """Verifica que el teléfono contenga entre 7 y 15 dígitos.
-
-    Args:
-        telefono: Cadena a validar.
-
-    Raises:
-        DatoInvalidoError: Si el formato no es válido.
-    """
+    """Verifica que el teléfono contenga entre 7 y 15 dígitos."""
     if not re.match(r"^\+?\d{7,15}$", telefono):
         raise DatoInvalidoError(
             "telefono", "debe tener entre 7 y 15 dígitos (puede iniciar con '+')"
@@ -59,17 +45,143 @@ def _validar_telefono(telefono: str) -> None:
 
 
 def _validar_no_vacio(valor: str, campo: str) -> None:
-    """Verifica que una cadena no esté vacía tras eliminar espacios.
-
-    Args:
-        valor: Cadena a validar.
-        campo: Nombre del campo (para el mensaje de error).
-
-    Raises:
-        DatoInvalidoError: Si la cadena está vacía.
-    """
+    """Verifica que una cadena no esté vacía tras eliminar espacios."""
     if not valor.strip():
         raise DatoInvalidoError(campo, "el valor no puede estar vacío")
+
+
+def _validar_genero(genero: str) -> None:
+    """Verifica que el género pertenezca a los géneros válidos."""
+    if genero.lower() not in GENEROS_VALIDOS:
+        raise DatoInvalidoError(
+            "genero",
+            f"debe ser uno de: {', '.join(sorted(GENEROS_VALIDOS))}",
+        )
+
+
+def _validar_anio(anio: int) -> None:
+    """Verifica que el año esté en el rango permitido."""
+    anio_actual = date.today().year
+    if not (ANIO_MINIMO <= anio <= anio_actual):
+        raise DatoInvalidoError(
+            "anio", f"debe estar entre {ANIO_MINIMO} y {anio_actual}"
+        )
+
+
+def _validar_stock(stock: int) -> None:
+    """Verifica que el stock sea al menos 1."""
+    if stock < 1:
+        raise DatoInvalidoError("stock", "debe ser al menos 1 copia")
+
+
+def _validar_precio(precio: float) -> None:
+    """Verifica que el precio sea mayor que cero."""
+    if precio <= 0:
+        raise DatoInvalidoError("precio_por_dia", "debe ser mayor que cero")
+
+
+def _validar_dias(dias: int) -> None:
+    """Verifica que los días estén en el rango permitido."""
+    if not (DIAS_MINIMOS_ALQUILER <= dias <= DIAS_MAXIMOS_ALQUILER):
+        raise DatoInvalidoError(
+            "dias",
+            f"debe estar entre {DIAS_MINIMOS_ALQUILER} y {DIAS_MAXIMOS_ALQUILER}",
+        )
+
+
+def _buscar_cliente_o_error(db, cliente_id: int) -> Cliente:
+    """Busca un cliente en la db o lanza error."""
+    cliente = next((c for c in db.clientes if c.id == cliente_id), None)
+    if cliente is None:
+        raise ClienteNoEncontradoError(cliente_id)
+    return cliente
+
+
+def _buscar_pelicula_o_error(db, pelicula_id: int) -> Pelicula:
+    """Busca una película en la db o lanza error."""
+    pelicula = next((p for p in db.peliculas if p.id == pelicula_id), None)
+    if pelicula is None:
+        raise PeliculaNoEncontradaError(pelicula_id)
+    return pelicula
+
+
+def _buscar_alquiler_o_error(db, alquiler_id: int) -> Alquiler:
+    """Busca un alquiler en la db o lanza error."""
+    alquiler = next((a for a in db.alquileres if a.id == alquiler_id), None)
+    if alquiler is None:
+        raise AlquilerNoEncontradoError(alquiler_id)
+    return alquiler
+
+
+def _verificar_stock_disponible(pelicula: Pelicula) -> None:
+    """Lanza error si la película no tiene stock disponible."""
+    if pelicula.stock_disponible < 1:
+        raise SinStockError(pelicula.titulo)
+
+
+def _registrar_devolucion(alquiler: Alquiler, db) -> None:
+    """Marca el alquiler como devuelto y repone el stock."""
+    if alquiler.devuelto:
+        raise AlquilerYaDevueltoError(alquiler.id)
+    for pelicula in db.peliculas:
+        if pelicula.id == alquiler.pelicula_id:
+            pelicula.stock_disponible += 1
+            break
+    alquiler.devuelto = True
+    alquiler.fecha_devolucion_real = date.today().isoformat()
+
+
+def _verificar_sin_alquileres_activos_pelicula(db, pelicula_id: int) -> None:
+    """Lanza error si la película tiene alquileres activos."""
+    alquileres_activos = [
+        a for a in db.alquileres
+        if a.pelicula_id == pelicula_id and not a.devuelto
+    ]
+    if alquileres_activos:
+        raise DatoInvalidoError(
+            "pelicula_id",
+            f"la película tiene {len(alquileres_activos)} alquiler(es) activo(s). "
+            "Espera a que sean devueltos antes de eliminarla",
+        )
+
+
+def _verificar_sin_alquileres_activos_cliente(db, cliente_id: int) -> None:
+    """Lanza error si el cliente tiene alquileres activos."""
+    alquileres_activos = [
+        a for a in db.alquileres
+        if a.cliente_id == cliente_id and not a.devuelto
+    ]
+    if alquileres_activos:
+        raise ClienteConAlquileresActivosError(cliente_id)
+
+
+def _aplicar_cambios_pelicula(pelicula: Pelicula, titulo, genero, director, precio) -> None:
+    """Aplica los cambios opcionales a una película."""
+    if titulo is not None:
+        _validar_no_vacio(titulo, "titulo")
+        pelicula.titulo = titulo.strip()
+    if genero is not None:
+        _validar_genero(genero)
+        pelicula.genero = genero.lower().strip()
+    if director is not None:
+        _validar_no_vacio(director, "director")
+        pelicula.director = director.strip()
+    if precio is not None:
+        _validar_precio(precio)
+        pelicula.precio_por_dia = precio
+
+
+def _aplicar_cambios_cliente(cliente: Cliente, nombre, telefono, email) -> None:
+    """Aplica los cambios opcionales a un cliente."""
+    if nombre is not None:
+        _validar_no_vacio(nombre, "nombre")
+        cliente.nombre = nombre.strip()
+    if telefono is not None:
+        _validar_telefono(telefono)
+        cliente.telefono = telefono
+    if email is not None:
+        _validar_email(email)
+        cliente.email = email
 
 
 def agregar_pelicula(
@@ -100,24 +212,10 @@ def agregar_pelicula(
     """
     _validar_no_vacio(titulo, "titulo")
     _validar_no_vacio(director, "director")
-
-    if genero.lower() not in GENEROS_VALIDOS:
-        raise DatoInvalidoError(
-            "genero",
-            f"debe ser uno de: {', '.join(sorted(GENEROS_VALIDOS))}",
-        )
-
-    anio_actual = date.today().year
-    if not (ANIO_MINIMO <= anio <= anio_actual):
-        raise DatoInvalidoError(
-            "anio", f"debe estar entre {ANIO_MINIMO} y {anio_actual}"
-        )
-
-    if stock < 1:
-        raise DatoInvalidoError("stock", "debe ser al menos 1 copia")
-
-    if precio_por_dia <= 0:
-        raise DatoInvalidoError("precio_por_dia", "debe ser mayor que cero")
+    _validar_genero(genero)
+    _validar_anio(anio)
+    _validar_stock(stock)
+    _validar_precio(precio_por_dia)
 
     db = cargar_base_datos(ruta)
     nueva_pelicula = Pelicula(
@@ -136,14 +234,7 @@ def agregar_pelicula(
 
 
 def listar_peliculas(ruta: Path | None = None) -> list[Pelicula]:
-    """Devuelve todas las películas del catálogo ordenadas por título.
-
-    Args:
-        ruta: Ruta personalizada al archivo JSON. Opcional.
-
-    Returns:
-        Lista de películas ordenada alfabéticamente.
-    """
+    """Devuelve todas las películas del catálogo ordenadas por título."""
     db = cargar_base_datos(ruta)
     return sorted(db.peliculas, key=lambda p: p.titulo.lower())
 
@@ -178,8 +269,6 @@ def actualizar_pelicula(
 ) -> Pelicula:
     """Actualiza los metadatos de una película existente.
 
-    Solo modifica los campos que se proporcionen (distintos de None).
-
     Args:
         pelicula_id: ID de la película a actualizar.
         titulo: Nuevo título. Opcional.
@@ -198,23 +287,7 @@ def actualizar_pelicula(
     db = cargar_base_datos(ruta)
     for pelicula in db.peliculas:
         if pelicula.id == pelicula_id:
-            if titulo is not None:
-                _validar_no_vacio(titulo, "titulo")
-                pelicula.titulo = titulo.strip()
-            if genero is not None:
-                if genero.lower() not in GENEROS_VALIDOS:
-                    raise DatoInvalidoError(
-                        "genero",
-                        f"debe ser uno de: {', '.join(sorted(GENEROS_VALIDOS))}",
-                    )
-                pelicula.genero = genero.lower().strip()
-            if director is not None:
-                _validar_no_vacio(director, "director")
-                pelicula.director = director.strip()
-            if precio_por_dia is not None:
-                if precio_por_dia <= 0:
-                    raise DatoInvalidoError("precio_por_dia", "debe ser mayor que cero")
-                pelicula.precio_por_dia = precio_por_dia
+            _aplicar_cambios_pelicula(pelicula, titulo, genero, director, precio_por_dia)
             guardar_base_datos(db, ruta)
             return pelicula
     raise PeliculaNoEncontradaError(pelicula_id)
@@ -232,21 +305,8 @@ def eliminar_pelicula(pelicula_id: int, ruta: Path | None = None) -> None:
         DatoInvalidoError: Si la película tiene alquileres activos pendientes.
     """
     db = cargar_base_datos(ruta)
-
-    if not any(p.id == pelicula_id for p in db.peliculas):
-        raise PeliculaNoEncontradaError(pelicula_id)
-
-    alquileres_activos = [
-        a for a in db.alquileres
-        if a.pelicula_id == pelicula_id and not a.devuelto
-    ]
-    if alquileres_activos:
-        raise DatoInvalidoError(
-            "pelicula_id",
-            f"la película tiene {len(alquileres_activos)} alquiler(es) activo(s). "
-            "Espera a que sean devueltos antes de eliminarla",
-        )
-
+    _buscar_pelicula_o_error(db, pelicula_id)
+    _verificar_sin_alquileres_activos_pelicula(db, pelicula_id)
     db.peliculas = [p for p in db.peliculas if p.id != pelicula_id]
     db.alquileres = [a for a in db.alquileres if a.pelicula_id != pelicula_id]
     guardar_base_datos(db, ruta)
@@ -289,14 +349,7 @@ def registrar_cliente(
 
 
 def listar_clientes(ruta: Path | None = None) -> list[Cliente]:
-    """Devuelve todos los clientes registrados ordenados por nombre.
-
-    Args:
-        ruta: Ruta personalizada al archivo JSON. Opcional.
-
-    Returns:
-        Lista de clientes ordenada alfabéticamente.
-    """
+    """Devuelve todos los clientes registrados ordenados por nombre."""
     db = cargar_base_datos(ruta)
     return sorted(db.clientes, key=lambda c: c.nombre.lower())
 
@@ -347,15 +400,7 @@ def actualizar_cliente(
     db = cargar_base_datos(ruta)
     for cliente in db.clientes:
         if cliente.id == cliente_id:
-            if nombre is not None:
-                _validar_no_vacio(nombre, "nombre")
-                cliente.nombre = nombre.strip()
-            if telefono is not None:
-                _validar_telefono(telefono)
-                cliente.telefono = telefono
-            if email is not None:
-                _validar_email(email)
-                cliente.email = email
+            _aplicar_cambios_cliente(cliente, nombre, telefono, email)
             guardar_base_datos(db, ruta)
             return cliente
     raise ClienteNoEncontradoError(cliente_id)
@@ -373,17 +418,8 @@ def eliminar_cliente(cliente_id: int, ruta: Path | None = None) -> None:
         ClienteConAlquileresActivosError: Si el cliente tiene alquileres pendientes.
     """
     db = cargar_base_datos(ruta)
-
-    if not any(c.id == cliente_id for c in db.clientes):
-        raise ClienteNoEncontradoError(cliente_id)
-
-    alquileres_activos = [
-        a for a in db.alquileres
-        if a.cliente_id == cliente_id and not a.devuelto
-    ]
-    if alquileres_activos:
-        raise ClienteConAlquileresActivosError(cliente_id)
-
+    _buscar_cliente_o_error(db, cliente_id)
+    _verificar_sin_alquileres_activos_cliente(db, cliente_id)
     db.clientes = [c for c in db.clientes if c.id != cliente_id]
     db.alquileres = [a for a in db.alquileres if a.cliente_id != cliente_id]
     guardar_base_datos(db, ruta)
@@ -396,8 +432,6 @@ def crear_alquiler(
     ruta: Path | None = None,
 ) -> Alquiler:
     """Registra un nuevo alquiler tras verificar stock y validar los datos.
-
-    Descuenta automáticamente una copia del stock disponible de la película.
 
     Args:
         cliente_id: ID del cliente que alquila.
@@ -414,40 +448,22 @@ def crear_alquiler(
         SinStockError: Si no hay copias disponibles.
         DatoInvalidoError: Si los días están fuera del rango permitido.
     """
-    if not (DIAS_MINIMOS_ALQUILER <= dias <= DIAS_MAXIMOS_ALQUILER):
-        raise DatoInvalidoError(
-            "dias",
-            f"debe estar entre {DIAS_MINIMOS_ALQUILER} y {DIAS_MAXIMOS_ALQUILER}",
-        )
-
+    _validar_dias(dias)
     db = cargar_base_datos(ruta)
-
-    cliente = next((c for c in db.clientes if c.id == cliente_id), None)
-    if cliente is None:
-        raise ClienteNoEncontradoError(cliente_id)
-
-    pelicula = next((p for p in db.peliculas if p.id == pelicula_id), None)
-    if pelicula is None:
-        raise PeliculaNoEncontradaError(pelicula_id)
-
-    if pelicula.stock_disponible < 1:
-        raise SinStockError(pelicula.titulo)
-
+    _buscar_cliente_o_error(db, cliente_id)
+    pelicula = _buscar_pelicula_o_error(db, pelicula_id)
+    _verificar_stock_disponible(pelicula)
     hoy = date.today()
-    fecha_devolucion = hoy + timedelta(days=dias)
-    costo_total = round(pelicula.precio_por_dia * dias, 2)
-
-    pelicula.stock_disponible -= 1
-
     nuevo_alquiler = Alquiler(
         id=siguiente_id(db.alquileres),
         cliente_id=cliente_id,
         pelicula_id=pelicula_id,
         fecha_inicio=hoy.isoformat(),
-        fecha_devolucion_esperada=fecha_devolucion.isoformat(),
+        fecha_devolucion_esperada=(hoy + timedelta(days=dias)).isoformat(),
         dias_alquiler=dias,
-        costo_total=costo_total,
+        costo_total=round(pelicula.precio_por_dia * dias, 2),
     )
+    pelicula.stock_disponible -= 1
     db.alquileres.append(nuevo_alquiler)
     guardar_base_datos(db, ruta)
     return nuevo_alquiler
@@ -468,21 +484,8 @@ def devolver_pelicula(alquiler_id: int, ruta: Path | None = None) -> Alquiler:
         AlquilerYaDevueltoError: Si el alquiler ya estaba devuelto.
     """
     db = cargar_base_datos(ruta)
-
-    alquiler = next((a for a in db.alquileres if a.id == alquiler_id), None)
-    if alquiler is None:
-        raise AlquilerNoEncontradoError(alquiler_id)
-
-    if alquiler.devuelto:
-        raise AlquilerYaDevueltoError(alquiler_id)
-
-    for pelicula in db.peliculas:
-        if pelicula.id == alquiler.pelicula_id:
-            pelicula.stock_disponible += 1
-            break
-
-    alquiler.devuelto = True
-    alquiler.fecha_devolucion_real = date.today().isoformat()
+    alquiler = _buscar_alquiler_o_error(db, alquiler_id)
+    _registrar_devolucion(alquiler, db)
     guardar_base_datos(db, ruta)
     return alquiler
 
@@ -543,9 +546,7 @@ def historial_cliente(
         ClienteNoEncontradoError: Si no existe cliente con ese ID.
     """
     db = cargar_base_datos(ruta)
-
     if not any(c.id == cliente_id for c in db.clientes):
         raise ClienteNoEncontradoError(cliente_id)
-
     historial = [a for a in db.alquileres if a.cliente_id == cliente_id]
     return sorted(historial, key=lambda a: a.fecha_inicio, reverse=True)
